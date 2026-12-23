@@ -31,14 +31,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.AxeItem;
-import net.minecraft.world.item.Item;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.MaceItem;
-import net.minecraft.world.item.SwordItem;
-import net.minecraft.world.item.TieredItem;
-import net.minecraft.world.item.TridentItem;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.phys.Vec3;
 
@@ -212,7 +207,7 @@ public final class CombatProcess extends BaritoneProcessHelper implements IComba
         boolean eat = wantEat() && (picked == null || p.distanceToSqr(picked) > 64);
         if (picked != null && target != picked) {
             if (slotBeforeCombat < 0) {
-                slotBeforeCombat = p.getInventory().selected;
+                slotBeforeCombat = p.getInventory().getSelectedSlot();
             }
             calcFailures = 0;
         }
@@ -226,31 +221,45 @@ public final class CombatProcess extends BaritoneProcessHelper implements IComba
 
     private void selectSlot(int slot) {
         LocalPlayer p = ctx.player();
-        if (p.getInventory().selected != slot) {
-            p.getInventory().selected = slot;
+        if (p.getInventory().getSelectedSlot() != slot) {
+            p.getInventory().setSelectedSlot(slot);
             ctx.playerController().syncHeldItem();
         }
     }
 
+    /**
+     * 1.21.11 has no SwordItem/TieredItem classes anymore; score weapons from
+     * the material tags instead (same tag list ToolSet uses, wooden=0 ..
+     * netherite=5), with a bonus for swords over axes. -1 = not a weapon.
+     */
     private static double weaponScore(ItemStack stack) {
         if (stack.isEmpty()) {
             return -1;
         }
-        Item item = stack.getItem();
         double score = -1;
-        if (item instanceof TieredItem tiered) {
-            score = tiered.getTier().getAttackDamageBonus();
+        if (stack.is(ItemTags.SWORDS)) {
+            score = 2;
+        } else if (stack.is(ItemTags.AXES)) {
+            score = 1;
         }
-        if (item instanceof SwordItem) {
-            score += 2;
-        } else if (item instanceof AxeItem) {
-            score += 1.5;
-        } else if (item instanceof MaceItem) {
-            score += 1.5;
-        } else if (item instanceof TridentItem) {
-            score += 1;
+        if (score < 0) {
+            return -1;
         }
-        return score;
+        int material = 0;
+        if (stack.is(ItemTags.WOODEN_TOOL_MATERIALS)) {
+            material = 0;
+        } else if (stack.is(ItemTags.STONE_TOOL_MATERIALS)) {
+            material = 1;
+        } else if (stack.is(ItemTags.IRON_TOOL_MATERIALS)) {
+            material = 2;
+        } else if (stack.is(ItemTags.GOLD_TOOL_MATERIALS)) {
+            material = 3;
+        } else if (stack.is(ItemTags.DIAMOND_TOOL_MATERIALS)) {
+            material = 4;
+        } else if (stack.is(ItemTags.NETHERITE_TOOL_MATERIALS)) {
+            material = 5;
+        }
+        return score + material * 10;
     }
 
     private void equipBestWeapon() {
@@ -309,7 +318,7 @@ public final class CombatProcess extends BaritoneProcessHelper implements IComba
             } else {
                 if (!eating) {
                     if (slotBeforeCombat < 0) {
-                        slotBeforeCombat = p.getInventory().selected;
+                        slotBeforeCombat = p.getInventory().getSelectedSlot();
                     }
                     eating = true;
                 }

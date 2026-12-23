@@ -23,18 +23,19 @@ import baritone.api.pathing.goals.GoalBlock;
 import baritone.api.pathing.goals.GoalNear;
 import baritone.api.pathing.goals.GoalRunAway;
 import baritone.api.script.IScriptManager;
+import baritone.api.utils.Helper;
 import baritone.api.utils.Rotation;
 import baritone.api.utils.input.Input;
 import baritone.behavior.Behavior;
 import baritone.utils.BaritoneMenuScreen;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.packet.serverbound.ServerboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.Enemy;
@@ -62,7 +63,7 @@ import java.util.stream.Collectors;
  * reflexes (disconnect-on-player setting, menu keybind). See
  * {@link ScriptParser} for the directive list.
  */
-public final class ScriptRunner extends Behavior implements IScriptManager {
+public final class ScriptRunner extends Behavior implements IScriptManager, Helper {
 
     private enum Overlay {NONE, FLEE, PAUSED}
 
@@ -246,21 +247,24 @@ public final class ScriptRunner extends Behavior implements IScriptManager {
     }
 
     private void pollMenuKey() {
-        if (ctx.minecraft() == null || ctx.minecraft().getWindow() == null) {
+        if (ctx.minecraft() == null) {
             return;
         }
         String setting = Baritone.settings().menuKey.value;
         if (!setting.equals(cachedMenuKeyName)) {
             cachedMenuKeyName = setting;
             try {
-                cachedMenuKeyCode = net.minecraft.client.InputConstants.getKey(setting).getValue();
+                cachedMenuKeyCode = com.mojang.blaze3d.platform.InputConstants.getKey(setting).getValue();
             } catch (Exception e) {
                 cachedMenuKeyCode = GLFW.GLFW_KEY_RIGHT_SHIFT;
             }
         }
         boolean down = false;
         try {
-            down = KeyMapping.isKeyDown(ctx.minecraft().getWindow().getWindow(), cachedMenuKeyCode);
+            // 1.21.11's Window no longer exposes its handle; the current
+            // GLFW context window is the render window we're running on.
+            long handle = GLFW.glfwGetCurrentContext();
+            down = handle != 0 && GLFW.glfwGetKey(handle, cachedMenuKeyCode) == GLFW.GLFW_PRESS;
         } catch (Exception ignored) {
         }
         if (down && !menuKeyWasDown) {
@@ -610,7 +614,7 @@ public final class ScriptRunner extends Behavior implements IScriptManager {
     private void tickDeposit(ScriptParser.Step step) {
         BlockPos pos = parsePos(step.args, 0);
         List<String> filter = step.args.size() > 3 ? step.args.subList(3, step.args.size()) : new ArrayList<>();
-        Player player = ctx.player();
+        LocalPlayer player = ctx.player();
 
         switch (depositPhase) {
             case 0: // walk to the container
@@ -625,10 +629,7 @@ public final class ScriptRunner extends Behavior implements IScriptManager {
             case 1: // face it and open it
                 lookAtBlock(pos);
                 if (now() - stepStartTick >= 3) {
-                    Direction face = Direction.getNearest(
-                            player.getX() - (pos.getX() + 0.5),
-                            player.getY() - (pos.getY() + 0.5),
-                            player.getZ() - (pos.getZ() + 0.5));
+                    Direction face = faceTowardsPlayer(pos, player);
                     BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), face, pos, false);
                     ctx.playerController().processRightClickBlock(player, ctx.world(), InteractionHand.MAIN_HAND, hit);
                     depositPhase = 2;
@@ -696,6 +697,21 @@ public final class ScriptRunner extends Behavior implements IScriptManager {
         } catch (ScriptParser.ScriptParseException e) {
             return 20;
         }
+    }
+
+    /** Dominant-axis face of the block pointing back at the player. */
+    private static Direction faceTowardsPlayer(BlockPos pos, LocalPlayer player) {
+        double dx = player.getX() - (pos.getX() + 0.5);
+        double dy = player.getY() - (pos.getY() + 0.5);
+        double dz = player.getZ() - (pos.getZ() + 0.5);
+        double ax = Math.abs(dx), ay = Math.abs(dy), az = Math.abs(dz);
+        if (ax >= ay && ax >= az) {
+            return dx >= 0 ? Direction.EAST : Direction.WEST;
+        }
+        if (ay >= az) {
+            return dy >= 0 ? Direction.UP : Direction.DOWN;
+        }
+        return dz >= 0 ? Direction.SOUTH : Direction.NORTH;
     }
 
     private void lookAtBlock(BlockPos pos) {

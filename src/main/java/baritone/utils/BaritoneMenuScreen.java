@@ -119,7 +119,7 @@ public final class BaritoneMenuScreen extends Screen {
         addStepper(rx, stepperRow, "Combat range", Baritone.settings().combatRange.value, 1, 64,
                 v -> Baritone.settings().combatRange.value = v);
         addStepper(rx, stepperRow + 24, "Flee at HP <= ", Baritone.settings().combatFleeHealth.value.intValue(), 0, 20,
-                v -> Baritone.settings().combatFleeHealth.value = v.floatValue());
+                v -> Baritone.settings().combatFleeHealth.value = (float) v);
         addStepper(rx, stepperRow + 48, "Disconnect if player < ", Baritone.settings().safetyDisconnectOnPlayerRange.value, 0, 128,
                 v -> Baritone.settings().safetyDisconnectOnPlayerRange.value = v);
 
