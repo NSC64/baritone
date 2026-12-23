@@ -47,6 +47,20 @@
 # need to keep mixin names
 -keep class baritone.launch.** { *; }
 
+# Nashorn (bundled JS engine for .js scripts). It is pure Java and must not
+# be renamed or shrunk; proguard's library path also lacks the JDK modules
+# it references (javax.script, jdk.dynalink, java.util.logging, ...).
+-keep class org.openjdk.nashorn.** { *; }
+-keep class jdk.dynalink.** { *; }
+-keep class javax.script.** { *; }
+-dontwarn org.openjdk.nashorn.**
+-dontwarn jdk.dynalink.**
+-dontwarn javax.script.**
+-dontwarn java.util.logging.**
+-dontwarn java.sql.**
+-dontwarn java.lang.management.**
+-dontwarn java.awt.**
+
 #try to keep usage of schematica in separate classes
 -keep class baritone.utils.schematic.schematica.**
 -keep class baritone.utils.schematic.litematica.**
