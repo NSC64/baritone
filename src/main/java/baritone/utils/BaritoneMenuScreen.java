@@ -296,7 +296,11 @@ public final class BaritoneMenuScreen extends Screen {
         int y0 = y0();
 
         g.fill(x0, y0, x0 + PANEL_W, y0 + PANEL_H, 0xE6101010);
-        g.renderOutline(x0, y0, PANEL_W, PANEL_H, 0xFF555555);
+        int edge = 0xFF555555;
+        g.fill(x0, y0, x0 + PANEL_W, y0 + 1, edge);
+        g.fill(x0, y0 + PANEL_H - 1, x0 + PANEL_W, y0 + PANEL_H, edge);
+        g.fill(x0, y0, x0 + 1, y0 + PANEL_H, edge);
+        g.fill(x0 + PANEL_W - 1, y0, x0 + PANEL_W, y0 + PANEL_H, edge);
 
         // header + tab underline
         g.drawString(this.font, "Baritone", x0 + 12, y0 + 8, 0xFFFFFF);
