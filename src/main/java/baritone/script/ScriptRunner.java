@@ -80,6 +80,20 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
     private boolean ruleFightActive;
     private boolean examplesEnsured;
 
+    // JS bridge: JS runs on its own thread and posts blocking steps here;
+    // the game thread executes them and notifies on completion.
+    final Object stepLock = new Object();
+    volatile boolean jsStopRequested;
+    volatile boolean lastStepFailed;
+    volatile String lastStepFailReason;
+    private Thread jsThread;
+    private String jsScriptName;
+    private final java.util.concurrent.CopyOnWriteArrayList<ScriptParser.Rule> jsRules = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    // script list cache (GUI render calls listScripts every frame)
+    private List<File> cachedScripts;
+    private long cachedScriptsAtMs;
+
     // menu keybind edge detection
     private boolean menuKeyWasDown;
     private String cachedMenuKeyName;
@@ -107,6 +121,10 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
             if (!example.exists()) {
                 Files.write(example.toPath(), EXAMPLE_SCRIPT.getBytes(StandardCharsets.UTF_8));
             }
+            File jsExample = new File(directory(), "oak_farm.js");
+            if (!jsExample.exists()) {
+                Files.write(jsExample.toPath(), EXAMPLE_JS.getBytes(StandardCharsets.UTF_8));
+            }
         } catch (IOException e) {
             logDirect("Could not create scripts directory: " + e.getMessage(), ChatFormatting.YELLOW);
         }
@@ -114,25 +132,38 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
 
     @Override
     public List<File> listScripts() {
-        ensureExamples();
-        File[] files = directory().listFiles((dir, name) -> name.toLowerCase(java.util.Locale.ROOT).endsWith(".bts"));
-        if (files == null) {
-            return new ArrayList<>();
+        long nowMs = System.currentTimeMillis();
+        if (cachedScripts != null && nowMs - cachedScriptsAtMs < 5000) {
+            return cachedScripts;
         }
-        List<File> list = new ArrayList<>(java.util.Arrays.asList(files));
+        ensureExamples();
+        File[] files = directory().listFiles((dir, name) -> {
+            String n = name.toLowerCase(java.util.Locale.ROOT);
+            return n.endsWith(".bts") || n.endsWith(".js");
+        });
+        List<File> list = files == null ? new ArrayList<>()
+                : new ArrayList<>(java.util.Arrays.asList(files));
         list.sort(Comparator.comparing(File::getName));
+        cachedScripts = list;
+        cachedScriptsAtMs = nowMs;
         return list;
+    }
+
+    static String baseName(File f) {
+        String n = f.getName();
+        int dot = n.lastIndexOf('.');
+        return dot > 0 ? n.substring(0, dot) : n;
     }
 
     @Override
     public void runByName(String name) {
         String wanted = name.trim();
-        if (wanted.toLowerCase(java.util.Locale.ROOT).endsWith(".bts")) {
-            wanted = wanted.substring(0, wanted.length() - 4);
+        String lw = wanted.toLowerCase(java.util.Locale.ROOT);
+        if (lw.endsWith(".bts") || lw.endsWith(".js")) {
+            wanted = wanted.substring(0, wanted.length() - (lw.endsWith(".bts") ? 4 : 3));
         }
         for (File f : listScripts()) {
-            String base = f.getName().substring(0, f.getName().length() - 4);
-            if (base.equalsIgnoreCase(wanted)) {
+            if (baseName(f).equalsIgnoreCase(wanted)) {
                 run(f);
                 return;
             }
@@ -144,6 +175,10 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
     @Override
     public void run(File file) {
         ensureExamples();
+        if (file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".js")) {
+            runJs(file);
+            return;
+        }
         List<String> lines;
         try {
             lines = Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
@@ -171,7 +206,11 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
         if (!isRunning()) {
             return;
         }
-        String name = scriptName;
+        String name = scriptName != null ? scriptName : jsScriptName;
+        jsStopRequested = true;
+        if (jsThread != null) {
+            jsThread.interrupt();
+        }
         stopInternal();
         baritone.getPathingBehavior().cancelEverything();
         logDirect("Stopped script " + name);
@@ -186,15 +225,21 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
         ruleFightActive = false;
         baritone.getCombatProcess().setForcedCombat(false);
         baritone.getCombatProcess().setForceEat(false);
+        synchronized (stepLock) {
+            stepLock.notifyAll();
+        }
     }
 
     @Override
     public boolean isRunning() {
-        return parsed != null;
+        return parsed != null || (jsThread != null && jsThread.isAlive());
     }
 
     @Override
     public String status() {
+        if (jsThread != null && jsThread.isAlive() && parsed == null) {
+            return "JS: " + jsScriptName + " (waiting)";
+        }
         if (!isRunning()) {
             int n = listScripts().size();
             return "No script running (" + n + " script" + (n == 1 ? "" : "s") + " in baritone/scripts)";
@@ -215,6 +260,107 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
                 break;
         }
         return sb.toString();
+    }
+
+    // ---------- JavaScript bridge ----------
+
+    private void runJs(File file) {
+        if (isRunning()) {
+            throw new IllegalArgumentException("A script is already running (stop it first)");
+        }
+        final String source;
+        try {
+            source = Files.readString(file.toPath(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Could not read script " + file.getPath() + ": " + e.getMessage());
+        }
+        jsScriptName = file.getName();
+        jsStopRequested = false;
+        jsRules.clear();
+        Thread t = new Thread(() -> runJsOnScriptThread(source), "Baritone-JS-" + baseName(file));
+        t.setDaemon(true);
+        jsThread = t;
+        t.start();
+        logDirect("Running JS script " + jsScriptName + " (thread) - #script stop to stop");
+    }
+
+    private void runJsOnScriptThread(String source) {
+        try {
+            javax.script.ScriptEngine engine = JsApi.createEngine();
+            if (engine == null) {
+                logDirect("JavaScript engine unavailable: Nashorn is bundled with the Fabric jar; "
+                        + "on other loaders .js scripts are not supported", ChatFormatting.RED);
+                return;
+            }
+            JsApi api = new JsApi(this);
+            engine.getBindings(javax.script.ScriptContext.ENGINE_SCOPE).put("b", api);
+            engine.getBindings(javax.script.ScriptContext.ENGINE_SCOPE).put("baritone", api);
+            engine.eval(source);
+            logDirect("JS script " + jsScriptName + " finished");
+        } catch (JsApi.JsStoppedException e) {
+            // user pressed stop; stop() already logged it
+        } catch (Throwable e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            logDirect("JS script " + jsScriptName + " error: " + cause, ChatFormatting.RED);
+        } finally {
+            jsThread = null;
+            synchronized (stepLock) {
+                stepLock.notifyAll();
+            }
+        }
+    }
+
+    /**
+     * Called from the JS thread: installs one step for the game thread to
+     * execute and blocks until it completes, fails, or the script is stopped.
+     */
+    void runStepBlocking(ScriptParser.Step step) {
+        synchronized (stepLock) {
+            if (jsStopRequested) {
+                throw new JsApi.JsStoppedException();
+            }
+            if (parsed != null) {
+                throw new IllegalStateException("another step is already running");
+            }
+            lastStepFailed = false;
+            lastStepFailReason = null;
+            ScriptParser.Parsed p = new ScriptParser.Parsed();
+            p.steps.add(step);
+            p.rules.addAll(jsRules);
+            parsed = p;
+            scriptName = jsScriptName;
+            stepIndex = 0;
+            stepStarted = false;
+            overlay = Overlay.NONE;
+            while (parsed != null && !jsStopRequested) {
+                try {
+                    stepLock.wait(200);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            if (jsStopRequested) {
+                throw new JsApi.JsStoppedException();
+            }
+            if (lastStepFailed) {
+                throw new IllegalStateException("step failed: " + lastStepFailReason);
+            }
+        }
+    }
+
+    void addJsRule(ScriptParser.Rule rule) {
+        jsRules.add(rule);
+    }
+
+    void disconnectNow(String reason) {
+        // Called from the JS thread; marshalled via execute() when possible.
+        Runnable r = () -> disconnect(reason);
+        if (ctx.minecraft() != null) {
+            ctx.minecraft().execute(r);
+        } else {
+            r.run();
+        }
     }
 
     // ---------- ticking ----------
@@ -292,6 +438,7 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
     }
 
     private void disconnect(String reason) {
+        jsStopRequested = true;
         stopInternal();
         logDirect("Disconnecting: " + reason, ChatFormatting.RED);
         if (ctx.world() instanceof ClientLevel level) {
@@ -303,7 +450,7 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
 
     // ---------- rules / overlays ----------
 
-    private Entity nearestPlayer(double range) {
+    Entity nearestPlayer(double range) {
         Player self = ctx.player();
         Entity best = null;
         double bestSq = range * range;
@@ -319,7 +466,7 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
         return best;
     }
 
-    private Entity nearestHostile(double range) {
+    Entity nearestHostile(double range) {
         Player self = ctx.player();
         Entity best = null;
         double bestSq = range * range;
@@ -471,6 +618,8 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
 
     private void abortStep(String reason) {
         String name = scriptName;
+        lastStepFailed = true;
+        lastStepFailReason = reason;
         stopInternal();
         baritone.getPathingBehavior().cancelEverything();
         logDirect("Script " + name + " stopped: " + reason, ChatFormatting.RED);
@@ -726,7 +875,7 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
         baritone.getLookBehavior().updateTarget(new Rotation(yaw, pitch), true);
     }
 
-    private boolean mainInventoryFull() {
+    boolean mainInventoryFull() {
         Inventory inv = ctx.player().getInventory();
         for (int i = 9; i < 36; i++) {
             if (inv.getItem(i).isEmpty()) {
@@ -758,7 +907,7 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
         return false;
     }
 
-    private int countMatching(List<String> names) {
+    int countMatching(List<String> names) {
         Inventory inv = ctx.player().getInventory();
         int total = 0;
         for (int i = 0; i < 36; i++) {
@@ -800,5 +949,33 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
             "",
             "# Back to the top, forever (until you stop the script):",
             "loop",
+            "");
+
+    static final String EXAMPLE_JS = String.join("\n",
+            "// Oak log farm (JavaScript version) - edit chest coords, then:  #script run oak_farm",
+            "// Blocking calls (b.mineUntilFull etc.) return when the step is done,",
+            "// so plain loops/ifs/functions work. Rules are checked every tick",
+            "// by the game thread and interrupt the current step.",
+            "",
+            "// If a player comes within 40 blocks, disconnect:",
+            "b.onPlayerNearby(40, \"disconnect\");",
+            "// If a hostile mob gets within 12 blocks, fight it, then keep mining:",
+            "b.onHostileNearby(12, \"fight\");",
+            "// At 6 HP or below, run away:",
+            "b.onLowHealth(6, \"flee\");",
+            "",
+            "// FOREVER: fill up on oak logs, drop them in the chest, repeat.",
+            "// (deposit with no item list would put EVERYTHING in the chest.)",
+            "while (true) {",
+            "    b.mineUntilFull(\"oak_log\");",
+            "    b.deposit(100, 64, 200, \"oak_log\");",
+            "    if (b.inventoryCount(\"oak_log\") > 0) {",
+            "        b.log(\"still holding oak logs, depositing again\");",
+            "    }",
+            "    if (b.health() < 10) {",
+            "        b.log(\"hurt - waiting to heal up\");",
+            "        b.waitUntil(() => b.health() >= 18);",
+            "    }",
+            "}",
             "");
 }

@@ -1695,6 +1695,75 @@ public final class Settings {
      */
     public final Setting<String> menuKey = new Setting<>("key.keyboard.right.shift");
 
+    // ---- Combat v2 (fork addition) ----
+
+    /**
+     * Human-like combat: randomized attack timing, aim jitter inside the
+     * target's hitbox, and a short reaction delay when a target is first
+     * acquired. Turn off for frame-perfect (and bot-obvious) aim.
+     */
+    public final Setting<Boolean> humanCombat = new Setting<>(true);
+
+    /**
+     * Jump attacks: jump at a target and strike during the fall for bonus
+     * crit damage (the vanilla falling-crit mechanic).
+     */
+    public final Setting<Boolean> combatCrit = new Setting<>(true);
+
+    /**
+     * Strafe around the target between swings (combo movement) instead of
+     * standing still while the attack cooldown recharges.
+     */
+    public final Setting<Boolean> combatStrafe = new Setting<>(true);
+
+    /**
+     * When the target is blocking with a raised shield, swap to an axe and
+     * hit with it — axes disable shields (shield-break).
+     */
+    public final Setting<Boolean> combatBreakShields = new Setting<>(true);
+
+    /**
+     * Drink potions from the hotbar when health is low (see
+     * combatPotionHealth), in preference to eating.
+     */
+    public final Setting<Boolean> combatDrinkPotions = new Setting<>(true);
+
+    /**
+     * At or below this health, drink a potion instead of eating food.
+     */
+    public final Setting<Float> combatPotionHealth = new Setting<>(8f);
+
+    /**
+     * W-tap / sprint-reset + S-tap: after landing a (non-crit) hit, briefly
+     * drop sprint then re-sprint so every hit is a sprint-knockback attack,
+     * and pulse backwards to stop forward momentum.
+     */
+    public final Setting<Boolean> combatWTap = new Setting<>(true);
+
+    /**
+     * Jump-reset: jump the tick you take a melee hit, reducing horizontal
+     * knockback taken. Also flips strafe direction when hit.
+     */
+    public final Setting<Boolean> combatJumpReset = new Setting<>(true);
+
+    /**
+     * Combo discipline: prefer attacking grounded targets (let a launched
+     * opponent land first, then hit), instead of swinging at airborne ones.
+     */
+    public final Setting<Boolean> combatCombo = new Setting<>(true);
+
+    /**
+     * Keep a totem of undying in the offhand while fighting (only fills an
+     * empty offhand; a shield already there stays).
+     */
+    public final Setting<Boolean> combatTotem = new Setting<>(true);
+
+    /**
+     * Pre-gap: eat a golden apple before engaging a player when you have no
+     * absorption hearts, for the absorption buffer.
+     */
+    public final Setting<Boolean> combatPregap = new Setting<>(true);
+
     /**
      * A map of lowercase setting field names to their respective setting
      */

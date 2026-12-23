@@ -80,6 +80,9 @@ allprojects {
     dependencies {
         compileOnly "org.spongepowered:mixin:${project.mixin_version}"
         compileOnly "org.ow2.asm:asm:${project.asm_version}"
+        // JS scripting API types (ScriptObjectMirror); bundled into the
+        // fabric jar via fabric's shadowCommon configuration.
+        compileOnly 'org.openjdk.nashorn:nashorn-core:15.4'
 
         implementation 'com.google.code.findbugs:jsr305:3.0.2'
     }

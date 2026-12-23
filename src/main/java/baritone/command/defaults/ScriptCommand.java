@@ -95,7 +95,7 @@ public class ScriptCommand extends Command {
                 return Stream.empty();
             }
             return baritone.getScriptManager().listScripts().stream()
-                    .map(f -> f.getName().replaceAll("\\.bts$", ""));
+                    .map(f -> f.getName().replaceAll("\\.(bts|js)$", ""));
         }
         return Stream.empty();
     }
