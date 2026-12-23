@@ -1626,6 +1626,75 @@ public final class Settings {
      */
     public final Setting<Boolean> allowWalkOnMagmaBlocks = new Setting<>(false);
 
+    // ---- Combat (fork addition) ----
+
+    /**
+     * Master switch for the combat process. When on, Baritone will temporarily
+     * take control to fight hostile mobs that engage it (see combatRange),
+     * fight back against players that attack it, block with a shield, eat to
+     * heal, and flee at low health. The process that was running before
+     * (mine, goto, build, ...) resumes afterwards.
+     */
+    public final Setting<Boolean> combatEnabled = new Setting<>(true);
+
+    /**
+     * Hostile mobs within this distance are engaged. Mobs targeting you are
+     * engaged from combatRange; idle mobs are engaged from half this range.
+     */
+    public final Setting<Integer> combatRange = new Setting<>(10);
+
+    /**
+     * Fight back when a player damages you. Players are never attacked
+     * pre-emptively unless they first hit you (see combatProcess).
+     */
+    public final Setting<Boolean> combatAttackPlayersWhenAttacked = new Setting<>(true);
+
+    /**
+     * Melee reach used while fighting, in blocks.
+     */
+    public final Setting<Double> combatAttackRange = new Setting<>(3.0);
+
+    /**
+     * At or below this health, stop fighting and run away instead.
+     */
+    public final Setting<Float> combatFleeHealth = new Setting<>(6f);
+
+    /**
+     * How far (in blocks) to run when fleeing.
+     */
+    public final Setting<Integer> combatFleeDistance = new Setting<>(24);
+
+    /**
+     * At or below this health, eat food from the hotbar (when no mob is close).
+     */
+    public final Setting<Float> combatHealHealth = new Setting<>(14f);
+
+    /**
+     * Raise a shield (if held in the offhand) while approaching a mob, and
+     * while a mob is winding up a ranged attack.
+     */
+    public final Setting<Boolean> combatUseShield = new Setting<>(true);
+
+    /**
+     * Automatically switch to the best weapon on the hotbar when fighting.
+     */
+    public final Setting<Boolean> combatAutoEquipWeapon = new Setting<>(true);
+
+    // ---- Safety reflexes (fork addition) ----
+
+    /**
+     * Disconnect from the server when another player comes within this many
+     * blocks. 0 disables. Script rules (on_player_nearby) are more flexible
+     * when a script is running; this applies at all times.
+     */
+    public final Setting<Integer> safetyDisconnectOnPlayerRange = new Setting<>(0);
+
+    /**
+     * Key that opens the Baritone menu screen, in InputConstants name syntax
+     * (e.g. "key.keyboard.right.shift", "key.keyboard.o").
+     */
+    public final Setting<String> menuKey = new Setting<>("key.keyboard.right.shift");
+
     /**
      * A map of lowercase setting field names to their respective setting
      */

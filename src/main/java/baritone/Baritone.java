@@ -22,14 +22,17 @@ import baritone.api.IBaritone;
 import baritone.api.Settings;
 import baritone.api.behavior.IBehavior;
 import baritone.api.event.listener.IEventBus;
+import baritone.api.process.ICombatProcess;
 import baritone.api.process.IBaritoneProcess;
 import baritone.api.process.IElytraProcess;
+import baritone.api.script.IScriptManager;
 import baritone.api.utils.IPlayerContext;
 import baritone.behavior.*;
 import baritone.cache.WorldProvider;
 import baritone.command.manager.CommandManager;
 import baritone.event.GameEventHandler;
 import baritone.process.*;
+import baritone.script.ScriptRunner;
 import baritone.selection.SelectionManager;
 import baritone.utils.BlockStateInterface;
 import baritone.utils.GuiClick;
@@ -96,6 +99,8 @@ public class Baritone implements IBaritone {
     private final FarmProcess farmProcess;
     private final InventoryPauserProcess inventoryPauserProcess;
     private final IElytraProcess elytraProcess;
+    private final CombatProcess combatProcess;
+    private final ScriptRunner scriptRunner;
 
     private final PathingControlManager pathingControlManager;
     private final SelectionManager selectionManager;
@@ -126,6 +131,8 @@ public class Baritone implements IBaritone {
             this.inventoryBehavior    = this.registerBehavior(InventoryBehavior::new);
             this.inputOverrideHandler = this.registerBehavior(InputOverrideHandler::new);
             this.registerBehavior(WaypointBehavior::new);
+            // registered before PathingControlManager so its tick runs first
+            this.scriptRunner         = this.registerBehavior(ScriptRunner::new);
         }
 
         this.pathingControlManager = new PathingControlManager(this);
@@ -140,6 +147,7 @@ public class Baritone implements IBaritone {
             this.inventoryPauserProcess  = this.registerProcess(InventoryPauserProcess::new);
             this.elytraProcess           = this.registerProcess(ElytraProcess::create);
             this.registerProcess(BackfillProcess::new);
+            this.combatProcess           = this.registerProcess(CombatProcess::new);
         }
 
         this.worldProvider = new WorldProvider(this);
@@ -254,6 +262,29 @@ public class Baritone implements IBaritone {
     @Override
     public IElytraProcess getElytraProcess() {
         return this.elytraProcess;
+    }
+
+    @Override
+    public ICombatProcess getCombatProcess() {
+        return this.combatProcess;
+    }
+
+    @Override
+    public IScriptManager getScriptManager() {
+        return this.scriptRunner;
+    }
+
+    /**
+     * Open the main menu screen (same delay trick as {@link #openClick} so
+     * it doesn't fight with the chat screen when invoked via command).
+     */
+    public void openClickMenu() {
+        new Thread(() -> {
+            try {
+                Thread.sleep(100);
+                mc.execute(() -> mc.setScreen(new baritone.utils.BaritoneMenuScreen(this)));
+            } catch (Exception ignored) {}
+        }).start();
     }
 
     @Override

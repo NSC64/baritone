@@ -24,6 +24,7 @@ import baritone.api.command.manager.ICommandManager;
 import baritone.api.event.listener.IEventBus;
 import baritone.api.pathing.calc.IPathingControlManager;
 import baritone.api.process.*;
+import baritone.api.script.IScriptManager;
 import baritone.api.selection.ISelectionManager;
 import baritone.api.utils.IInputOverrideHandler;
 import baritone.api.utils.IPlayerContext;
@@ -138,6 +139,18 @@ public interface IBaritone {
      * @see ICommandManager
      */
     ICommandManager getCommandManager();
+
+    /**
+     * @return The {@link ICombatProcess} instance
+     * @see ICombatProcess
+     */
+    ICombatProcess getCombatProcess();
+
+    /**
+     * @return The {@link IScriptManager} instance (user automation scripts)
+     * @see IScriptManager
+     */
+    IScriptManager getScriptManager();
 
     /**
      * Open click

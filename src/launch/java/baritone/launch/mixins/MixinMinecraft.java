@@ -181,6 +181,10 @@ public class MixinMinecraft {
             )
     )
     private Screen passEvents(Minecraft instance) {
+        // the Baritone menu must stay clickable while pathing (fork addition)
+        if (instance.screen instanceof baritone.utils.BaritoneMenuScreen) {
+            return instance.screen;
+        }
         // allow user input is only the primary baritone
         if (BaritoneAPI.getProvider().getPrimaryBaritone().getPathingBehavior().isPathing() && player != null) {
             return null;
