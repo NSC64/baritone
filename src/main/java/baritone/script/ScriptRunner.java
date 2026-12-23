@@ -67,7 +67,9 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
 
     private enum Overlay {NONE, FLEE, PAUSED}
 
-    private ScriptParser.Parsed parsed;
+    // parsed is written by the JS thread and read by the game thread;
+    // volatile publishes the step fields written before it.
+    private volatile ScriptParser.Parsed parsed;
     private String scriptName;
     private int stepIndex;
     private boolean stepStarted;
@@ -327,11 +329,13 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
             ScriptParser.Parsed p = new ScriptParser.Parsed();
             p.steps.add(step);
             p.rules.addAll(jsRules);
-            parsed = p;
+            // Publish the step LAST (parsed is volatile): the game thread
+            // reads parsed first and must see the fields above already set.
             scriptName = jsScriptName;
             stepIndex = 0;
             stepStarted = false;
             overlay = Overlay.NONE;
+            parsed = p;
             while (parsed != null && !jsStopRequested) {
                 try {
                     stepLock.wait(200);
@@ -505,7 +509,7 @@ public final class ScriptRunner extends Behavior implements IScriptManager, Help
         }
         // Resume: drop the flee goal / unpause and restart the suspended step.
         if (overlay == Overlay.FLEE) {
-            baritone.getCustomGoalProcess().onLostControl();
+            baritone.getPathingBehavior().cancelEverything();
             baritone.getInputOverrideHandler().setInputForceState(Input.SPRINT, false);
         }
         overlay = Overlay.NONE;
